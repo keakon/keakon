@@ -70,7 +70,7 @@ const svg = (mode, w, h, title, body, { page = true } = {}) => {
   uid = 0;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(title)}">` +
     `<title>${esc(title)}</title><style>${colours(mode)}${MOTION}</style>${FILTERS}` +
-    (mode === 'narrow' && page ? `<rect width="${w}" height="${h}" class="f-bg"/>` : '') + `${body}</svg>\n`;
+    (stacked(mode) && page ? `<rect width="${w}" height="${h}" class="f-bg"/>` : '') + `${body}</svg>\n`;
 };
 
 // Brush edges and the speckle of a seal pressed onto paper.
@@ -245,6 +245,13 @@ function note(x, name, bottom, { gap = 6, whole = false, cls = 'ink' } = {}) {
 // are shown at roughly 0.85×, which keeps 12px text readable. Wide pieces are drawn 900 wide for the
 // 846px column on desktop.
 const NARROW = 360;
+// Medium windows and tablets (601–1099px wide) get the stacked layout drawn 520 wide: GitHub's README
+// column there is about 400–685px, so it shows at roughly 0.77–1.3× instead of shrinking the 900-wide
+// pieces to under half size.
+const MID = 520;
+const MID_QUERY = '(max-width: 1099px)';
+const stacked = (mode) => mode === 'narrow' || mode === 'mid';
+const canvas = (mode) => (mode === 'narrow' ? NARROW : mode === 'mid' ? MID : 900);
 const M = cfg.masthead;
 
 function mastheadPainting(x0, x1, y0, y1, narrow) {
@@ -304,8 +311,8 @@ function mastheadText(x, top, narrow) {
 
 function masthead(mode) {
   const title = `${M.name} — ${M.taglineZh} ${M.taglineEn}`;
-  if (mode === 'narrow') {
-    const W = NARROW;
+  if (stacked(mode)) {
+    const W = canvas(mode);
     const paint = mastheadPainting(0, W, 0, 236, true);
     const t = mastheadText(16, 262, true);
     return svg(mode, W, t.bottom + 26, title, paint + t.svg);
@@ -316,8 +323,8 @@ function masthead(mode) {
 
 function worksHead(mode) {
   const W = cfg.works;
-  const narrow = mode === 'narrow';
-  const width = narrow ? NARROW : 900, x = narrow ? 16 : 36;
+  const narrow = stacked(mode);
+  const width = canvas(mode), x = narrow ? 16 : 36;
   let out = '';
   const zhSize = narrow ? 26 : 30;
   out += rise(0, text(x, 62, W.zh, { size: zhSize, spacing: 4 }));
@@ -335,10 +342,10 @@ function worksHead(mode) {
 }
 
 function work(item, i, mode) {
-  const narrow = mode === 'narrow';
+  const narrow = stacked(mode);
   const name = item.repo.split('/')[1];
   const title = `${item.repo}: ${item.zh} ${item.en}`;
-  const width = narrow ? NARROW : 900;
+  const width = canvas(mode);
   const right = width - (narrow ? 16 : 36);
   const gap = 5, sx0 = narrow ? 12 : 30, sx1 = narrow ? 54 : 96, x = narrow ? 64 : 118, bottom = 56;
   let out = staff(sx0, sx1, bottom, gap, 0.9) + clef(sx0 + 2, bottom, gap, 'muted', 0.75) +
@@ -400,7 +407,7 @@ function chipLabel(label, mode) {
   }
   // 40 tall although the seal is a chip's height (lines are 36px apart): in windows where the README column is narrower
   // than one line of chips (about 1012–1050px), the second line still starts beside the seal.
-  const x = 36, lw = tw(label, 13, 'kai', 2) + 14;
+  const x = mode === 'mid' ? 14 : 36, lw = tw(label, 13, 'kai', 2) + 14; // mid: the stacked layout's text column
   return svg(mode, Math.ceil(x + lw), 40, label, `<rect x="${x}" y="3.5" width="${r1(lw)}" height="23" rx="3" class="f-seal"/>` +
     text(x + 7, 20, label, { size: 13, fill: 'paper', spacing: 2 }), { page: false });
 }
@@ -419,8 +426,8 @@ function chip(name, mode) {
 
 function colophon(mode) {
   const C = cfg.colophon;
-  const narrow = mode === 'narrow';
-  const W = narrow ? NARROW : 900, cx = W / 2;
+  const narrow = stacked(mode);
+  const W = canvas(mode), cx = W / 2;
   const size = narrow ? 18 : 22, spacing = narrow ? 1.5 : 2.5;
   const lines = narrow ? C.lines.flatMap((l) => T.wrap(l, { size, max: W - 40 })) : C.lines;
   let out = '', y = 40;
@@ -465,16 +472,20 @@ const tail = { name: 'colophon', href: site, alt: `${cfg.colophon.lines.join('')
 
 const assets = new URL('assets/', root);
 for (const f of await readdir(assets)) if (f.endsWith('.svg')) await rm(new URL(f, assets));
-for (const p of [...pieces, tail]) for (const mode of ['light', 'dark', 'narrow']) await writeFile(new URL(`${p.name}-${mode}.svg`, assets), p.render(mode));
+for (const p of [...pieces, tail]) for (const mode of ['light', 'dark', 'narrow', 'mid']) await writeFile(new URL(`${p.name}-${mode}.svg`, assets), p.render(mode));
 for (const g of chipGroups) for (const p of [g.label, g.subtitle, ...g.items]) for (const mode of ['light', 'dark', 'narrow']) await writeFile(new URL(`${p.name}-${mode}.svg`, assets), p.render(mode));
+// Only the seal moves in medium windows; chips and subtitles keep their wide light/dark versions.
+for (const g of chipGroups) await writeFile(new URL(`${g.label.name}-mid.svg`, assets), g.label.render('mid'));
 
 const CDN = `https://raw.githubusercontent.com/${cfg.user}/${cfg.user}/main/assets`;
 const wrapLink = (href, inner) => (href ? `<a href="${esc(href)}">${inner}</a>` : inner);
 const pic = (p, base) => wrapLink(p.href, `<picture><source media="(max-width: 600px)" srcset="${base}/${p.name}-narrow.svg">` +
+  `<source media="${MID_QUERY}" srcset="${base}/${p.name}-mid.svg">` +
   `<source media="(prefers-color-scheme: dark)" srcset="${base}/${p.name}-dark.svg"><img src="${base}/${p.name}-light.svg" alt="${esc(p.alt)}" width="100%"></picture>`);
 const chipPic = (p, base) => wrapLink(p.href, `<picture><source media="(max-width: 600px)" srcset="${base}/${p.name}-narrow.svg"><source media="(prefers-color-scheme: dark)" srcset="${base}/${p.name}-dark.svg">` +
   `<img src="${base}/${p.name}-light.svg" alt="${esc(p.alt)}" height="30"></picture>`);
 const sealPic = (p, base) => `<picture><source media="(max-width: 600px)" srcset="${base}/${p.name}-narrow.svg">` +
+  `<source media="${MID_QUERY}" srcset="${base}/${p.name}-mid.svg">` +
   `<source media="(prefers-color-scheme: dark)" srcset="${base}/${p.name}-dark.svg"><img src="${base}/${p.name}-light.svg" alt="${esc(p.alt)}" align="left"></picture>`;
 const page = (base) => [
   `<p>\n  ${pic(pieces[0], base)}\n</p>`,
@@ -491,17 +502,17 @@ body{margin:0;background:#f6f8fa;font:14px -apple-system,sans-serif;color:#1f232
 .bar{position:sticky;top:0;display:flex;gap:8px;padding:10px 16px;background:inherit;border-bottom:1px solid #d1d9e0;z-index:2}
 button{font:inherit;padding:4px 12px;border:1px solid #d1d9e0;border-radius:6px;background:#fff;cursor:pointer}
 .shell{max-width:896px;margin:24px auto;padding:32px;background:#fff;border:1px solid #d1d9e0;border-radius:6px}
-.dark .shell{background:#0d1117;border-color:#30363d}.shell.narrow{max-width:308px;padding:16px}
+.dark .shell{background:#0d1117;border-color:#30363d}.shell.narrow{max-width:308px;padding:16px}.shell.mid{max-width:560px;padding:24px}
 .shell p{margin:0 0 16px}.shell img{max-width:100%}.shell img[align=left]{padding-right:20px}
-</style></head><body><div class="bar"><button data-t="light">浅色</button><button data-t="dark">深色</button><button data-w="wide">宽屏</button><button data-w="narrow">手机</button></div>
+</style></head><body><div class="bar"><button data-t="light">浅色</button><button data-t="dark">深色</button><button data-w="wide">宽屏</button><button data-w="mid">中屏</button><button data-w="narrow">手机</button></div>
 <div class="shell" id="s">${page('assets')}</div><script>
 const s=document.getElementById('s');
-function apply(){const dark=document.body.classList.contains('dark'),narrow=s.classList.contains('narrow');
-for(const p of s.querySelectorAll('picture')){const img=p.querySelector('img');const hasNarrow=true;
-p.querySelectorAll('source').forEach(x=>x.remove());img.src=img.src.replace(/-(light|dark|narrow)\\.svg$/,'-'+(narrow&&hasNarrow?'narrow':dark?'dark':'light')+'.svg')}}
+function apply(){const dark=document.body.classList.contains('dark'),w=s.classList.contains('narrow')?'narrow':s.classList.contains('mid')?'mid':'';
+for(const p of s.querySelectorAll('picture')){const img=p.querySelector('img');if(!p.dataset.has)p.dataset.has=[...p.querySelectorAll('source')].map(x=>(x.srcset.match(/-(narrow|mid)\\.svg$/)||[])[1]).filter(Boolean).join(' ');
+p.querySelectorAll('source').forEach(x=>x.remove());const v=w&&p.dataset.has.split(' ').includes(w)?w:dark?'dark':'light';img.src=img.src.replace(/-(light|dark|narrow|mid)\\.svg$/,'-'+v+'.svg')}}
 apply();
 document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{document.body.classList.toggle('dark',b.dataset.t==='dark');apply()});
-document.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>{s.classList.toggle('narrow',b.dataset.w==='narrow');apply()});
+document.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>{s.classList.toggle('narrow',b.dataset.w==='narrow');s.classList.toggle('mid',b.dataset.w==='mid');apply()});
 </script></body></html>
 `;
 await writeFile(new URL('preview.html', root), preview);
