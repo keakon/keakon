@@ -1,0 +1,85 @@
+{
+  "_privacy": "只用 GitHub 与 keakon.top 上已公开的内容：不含真名、手机号、邮箱、雇主、履历时间线和各类业务指标。引文均摘自博客公开文章。",
+  "user": "keakon",
+  "site": { "url": "https://keakon.top", "label": "keakon.top" },
+  "since": 2005,
+  "masthead": {
+    "eyebrow": "涂鸦馆 · 二〇〇五年至今",
+    "name": "keakon",
+    "taglineZh": "在涂鸦馆里写字，在终端里写代码。",
+    "taglineEn": "Words since 2005; code for almost as long.",
+    "latelyZh": "近来在终端里谱一首和弦",
+    "latelyEn": "lately composing Chord, a terminal coding agent",
+    "stack": "Go · Python",
+    "inscription": {
+      "columns": ["人世间能做的事不多", "多做一件想做的事", "就少了一件不想做的事"],
+      "source": "《事·情》，2006"
+    }
+  },
+  "works": {
+    "zh": "和弦",
+    "en": "four notes, one chord",
+    "lineZh": "四个音，凑成一个和弦。",
+    "items": [
+      {
+        "repo": "keakon/chord",
+        "lang": "Go",
+        "note": "C5",
+        "zh": "更快、更省、更轻的终端 Coding Agent。",
+        "en": "A faster, cheaper, lighter terminal coding agent.",
+        "aside": "定下名字，难题已解一半"
+      },
+      {
+        "repo": "keakon/golog",
+        "lang": "Go",
+        "note": "G4",
+        "zh": "高性能、无第三方依赖的 Go 日志库。",
+        "en": "Super fast, unstructured logging in Go.",
+        "aside": "一气之下造的轮子"
+      },
+      {
+        "repo": "keakon/delayed",
+        "lang": "Python · Go",
+        "note": "E4",
+        "zh": "轻量的分布式任务队列，Python 与 Go 之间可以互相投递任务。",
+        "en": "A simple but robust task queue, in Python and Go.",
+        "aside": "一次，且只一次"
+      },
+      {
+        "repo": "keakon/Doodle",
+        "lang": "Python",
+        "note": "C4",
+        "zh": "基于 Redis 的博客程序，这座涂鸦馆就建在它上面。",
+        "en": "A blog engine on Redis; this very gallery stands on it.",
+        "aside": "馆舍的地基"
+      }
+    ]
+  },
+  "tunes": {
+    "label": "小调",
+    "en": "other tunes",
+    "items": [
+      { "name": "chord-gateway", "href": "https://github.com/keakon/chord-gateway" },
+      { "name": "claude-code-cost", "href": "https://github.com/keakon/claude-code-cost" },
+      { "name": "Copy-Unlock", "href": "https://github.com/keakon/Copy-Unlock" },
+      { "name": "fastapi-skeleton", "href": "https://github.com/keakon/fastapi-skeleton" }
+    ]
+  },
+  "ensemble": {
+    "label": "合奏",
+    "en": "played along",
+    "items": [
+      { "name": "tornado", "href": "https://github.com/tornadoweb/tornado/pulls?q=is%3Apr+author%3Akeakon+is%3Amerged" },
+      { "name": "gunicorn", "href": "https://github.com/benoitc/gunicorn/pulls?q=is%3Apr+author%3Akeakon+is%3Amerged" },
+      { "name": "starlette", "href": "https://github.com/Kludex/starlette/pulls?q=is%3Apr+author%3Akeakon+is%3Amerged" },
+      { "name": "peft", "href": "https://github.com/huggingface/peft/pulls?q=is%3Apr+author%3Akeakon+is%3Amerged" },
+      { "name": "mihomo", "href": "https://github.com/MetaCubeX/mihomo/pulls?q=is%3Apr+author%3Akeakon+is%3Amerged" },
+      { "name": "全部", "href": "https://github.com/search?q=is%3Apr+author%3Akeakon+is%3Amerged+-user%3Akeakon&type=pullrequests" }
+    ]
+  },
+  "colophon": {
+    "lines": ["记忆是个奇妙的东西，", "我记得倒数第二首歌，却忘了上一首。"],
+    "source": "摘自旧文《这不科学》，2012",
+    "caption": "KEAKON.TOP"
+  }
+}

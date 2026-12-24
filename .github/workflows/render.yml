@@ -1,0 +1,35 @@
+name: Render profile
+
+# Only date-based details change on their own (the year in the footer, the year and season in the
+# inscription's signature), so a monthly run is enough. Nothing is fetched from the blog or the API.
+on:
+  schedule:
+    - cron: '7 16 1 * *' # 00:07 Asia/Shanghai on the 1st of each month
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['data/**', 'scripts/**', 'package.json']
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/cache@v4
+        with:
+          path: .cache/fonts
+          key: fonts-v1
+      - run: npm install --no-audit --no-fund
+      - run: npm run render
+      - name: Commit if anything changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md assets preview.html
+          git diff --cached --quiet || { git commit -m "chore: re-render profile"; git push; }

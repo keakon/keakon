@@ -1,0 +1,498 @@
+// Renders the GitHub profile README as SVG pieces, each in three versions: wide for light pages, wide
+// for dark pages, and one narrow version for phones that follows the reader's light/dark setting.
+// Design: an ink-wash album. Paper, ink, a vermilion seal; the works are four notes on a staff.
+// Everything shown comes from data/config.json, which holds public information only.
+// Usage: npm run render   (PROFILE_NOW=2027-03-01 to preview another date)
+import { readFile, writeFile, readdir, rm } from 'node:fs/promises';
+import * as T from './type.mjs';
+
+const root = new URL('..', import.meta.url);
+const cfg = JSON.parse(await readFile(new URL('data/config.json', root), 'utf8'));
+const NOW = process.env.PROFILE_NOW ? new Date(process.env.PROFILE_NOW) : new Date();
+const here = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Shanghai', year: 'numeric', month: 'numeric' })
+  .formatToParts(NOW).map((p) => [p.type, Number(p.value)]));
+
+// The inscription is signed the way a painting is: sexagenary year and season.
+const ganzhi = (() => {
+  const y = here.month < 2 ? here.year - 1 : here.year; // close enough to the lunar new year
+  return '甲乙丙丁戊己庚辛壬癸'[(y - 4) % 10] + '子丑寅卯辰巳午未申酉戌亥'[(y - 4) % 12];
+})();
+const season = ['冬', '冬', '春', '春', '春', '夏', '夏', '夏', '秋', '秋', '秋', '冬'][here.month - 1];
+
+// ---------- colour ----------
+// Every colour is a class, so the narrow piece can switch all of them with one media query.
+const THEMES = {
+  light: {
+    ink: '#2a2622', sub: '#5e5852', muted: '#9b948b', line: '#e6e0d7', seal: '#b5402c', paper: '#fbf8f3',
+    indigo: '#4f6874', m1: '#dde3e4', m2: '#adbabd', m3: '#627480', orb: '#c9553c', water: '#a3b3b8', mist: '#ffffff', bg: '#ffffff',
+  },
+  dark: {
+    ink: '#ebe5da', sub: '#b6afa5', muted: '#7f796f', line: '#2a3038', seal: '#c9533d', paper: '#141920',
+    indigo: '#9fbac8', m1: '#1c2531', m2: '#2b3a4c', m3: '#4a5e72', orb: '#efe6cf', water: '#3e5062', mist: '#0d1117', bg: '#0d1117',
+  },
+};
+const KEYS = Object.keys(THEMES.light);
+const rules = (t) => KEYS.map((k) => `.f-${k}{fill:${t[k]}}.s-${k}{stroke:${t[k]}}.c-${k}{stop-color:${t[k]}}`).join('');
+const colours = (mode) => mode === 'light' ? `${rules(THEMES.light)}.night{display:none}`
+  : mode === 'dark' ? `${rules(THEMES.dark)}.day{display:none}`
+  : `${rules(THEMES.light)}.night{display:none}@media (prefers-color-scheme:dark){${rules(THEMES.dark)}.day{display:none}.night{display:inline}}`;
+
+const MOTION = [
+  '@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}.rise{animation:rise 1s cubic-bezier(.2,.7,.2,1) both}',
+  '@keyframes fade{from{opacity:0}to{opacity:1}}.fade{animation:fade 2.4s ease-out both}',
+  '@keyframes draw{to{stroke-dashoffset:0}}.draw{stroke-dasharray:1;stroke-dashoffset:1;animation:draw 2.2s cubic-bezier(.5,.1,.2,1) forwards}',
+  '@keyframes drift{from{transform:translateX(-14px)}to{transform:translateX(14px)}}.drift{animation:drift 22s ease-in-out infinite alternate}',
+  '@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(1.6px)}}.bob{animation:bob 5.5s ease-in-out infinite}',
+  '@keyframes fly{from{transform:translate(0,0)}to{transform:translate(-26px,-6px)}}.fly{animation:fly 16s ease-in-out infinite alternate}',
+  '@keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}.blink{animation:blink 1.1s infinite}',
+  '@keyframes glow{0%,100%{opacity:.55}50%{opacity:.85}}.glow{animation:glow 7s ease-in-out infinite}',
+  '@media (prefers-reduced-motion:reduce){.rise,.fade,.draw,.drift,.bob,.fly,.blink,.glow{animation:none}.draw{stroke-dashoffset:0}}',
+].join('');
+
+// ---------- primitives ----------
+const r1 = (n) => Math.round(n * 10) / 10;
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+let uid = 0;
+const id = (p) => `${p}${++uid}`;
+
+const text = (x, y, str, { size, face = 'kai', fill = 'ink', anchor, spacing = 0, opacity } = {}) => {
+  const { d } = T.line(x, y, str, { size, face, anchor, spacing });
+  return `<path class="f-${fill}"${opacity !== undefined ? ` opacity="${opacity}"` : ''} d="${d}"/>`;
+};
+const tw = (str, size, face = 'kai', spacing = 0) => T.width(str, { size, face, spacing });
+const rise = (delay, inner) => `<g class="rise" style="animation-delay:${delay}s">${inner}</g>`;
+const hline = (x1, x2, y, cls = 'line', { sw = 1, opacity = 1 } = {}) =>
+  `<line x1="${r1(x1)}" y1="${r1(y)}" x2="${r1(x2)}" y2="${r1(y)}" class="s-${cls}" stroke-width="${sw}" stroke-linecap="round" opacity="${opacity}"/>`;
+
+const svg = (mode, w, h, title, body) => {
+  uid = 0;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(title)}">` +
+    `<title>${esc(title)}</title><style>${colours(mode)}${MOTION}</style>${FILTERS}` +
+    (mode === 'narrow' ? `<rect width="${w}" height="${h}" class="f-bg"/>` : '') + `${body}</svg>\n`;
+};
+
+// Brush edges and the speckle of a seal pressed onto paper.
+const FILTERS = '<defs>' +
+  '<filter id="brush" x="-5%" y="-20%" width="110%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="3.2"/></filter>' +
+  '<filter id="stamp" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.06" numOctaves="2" seed="9" result="w"/>' +
+  '<feDisplacementMap in="SourceGraphic" in2="w" scale="1.3" result="d"/><feTurbulence type="fractalNoise" baseFrequency="0.55" numOctaves="2" seed="2" result="n"/>' +
+  '<feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -14 10.4" result="holes"/><feComposite in="d" in2="holes" operator="in"/></filter>' +
+  '<filter id="press" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.08" numOctaves="2" seed="5"/><feDisplacementMap in="SourceGraphic" scale="1.1"/></filter>' +
+  '</defs>';
+
+// A seal: vermilion block, characters reversed out in paper colour, one or two columns.
+function seal(x, y, cols, { size = 15, pad = 6, rotate = -3, face = 'kai', filter = size >= 14 ? 'stamp' : 'press' } = {}) {
+  const rows = Math.max(...cols.map((c) => [...c].length));
+  const w = cols.length * size * 1.05 + pad * 2 - size * 0.05;
+  const h = rows * size * 1.05 + pad * 2 - size * 0.05;
+  let chars = '';
+  cols.forEach((col, i) => {
+    const cx = x + w - pad - size / 2 - i * size * 1.05; // right to left
+    chars += `<path class="f-paper" d="${T.column(cx, y + pad - size * 0.06, col, { size, gap: 1.05, face })}"/>`;
+  });
+  return { w, h, svg: `<g filter="url(#${filter})" transform="rotate(${rotate} ${r1(x + w / 2)} ${r1(y + h / 2)})"><rect x="${r1(x)}" y="${r1(y)}" width="${r1(w)}" height="${r1(h)}" rx="2.5" class="f-seal"/>${chars}</g>` };
+}
+
+// ---------- landscape ----------
+const rng = (seed) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+// Smooth value noise sampled along x.
+function noise(seed, span) {
+  const r = rng(seed);
+  const knots = Array.from({ length: 64 }, () => r());
+  return (x) => {
+    const p = x / span, i = Math.floor(p), f = p - i, s = (1 - Math.cos(f * Math.PI)) / 2;
+    return knots[i % 64] * (1 - s) + knots[(i + 1) % 64] * s;
+  };
+}
+function ridge(x0, x1, base, amp, seed, { peaks = 3, step = 5 } = {}) {
+  const r = rng(seed);
+  const bumps = Array.from({ length: peaks }, () => ({ c: x0 + (x1 - x0) * (0.15 + 0.75 * r()), w: (x1 - x0) * (0.11 + 0.15 * r()), h: 0.55 + 0.45 * r() }));
+  const coarse = noise(seed + 1, 34), fine = noise(seed + 2, 9);
+  const pts = [];
+  for (let x = x0; x <= x1 + 0.01; x += step) {
+    let h = 0;
+    for (const b of bumps) h = Math.max(h, b.h * Math.exp(-(((x - b.c) / b.w) ** 2)));
+    h = h * (0.82 + 0.3 * coarse(x)) + 0.05 * fine(x);
+    const edge = Math.min(1, (x - x0) / 40, (x1 - x) / 40);
+    pts.push([x, base - amp * h * Math.max(0, edge) ** 0.6]);
+  }
+  return pts;
+}
+const smooth = (pts) => {
+  let d = `M${r1(pts[0][0])} ${r1(pts[0][1])}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    d += `C${r1(p1[0] + (p2[0] - p0[0]) / 6)} ${r1(p1[1] + (p2[1] - p0[1]) / 6)} ${r1(p2[0] - (p3[0] - p1[0]) / 6)} ${r1(p2[1] - (p3[1] - p1[1]) / 6)} ${r1(p2[0])} ${r1(p2[1])}`;
+  }
+  return d;
+};
+// A wash of ink: dense along the ridge, thinning to nothing at the foot.
+function mountain(pts, foot, cls, { outline = false, density = 0.95 } = {}) {
+  const g = id('m');
+  const top = Math.min(...pts.map((p) => p[1]));
+  const ridgeD = smooth(pts);
+  const body = `${ridgeD}L${r1(pts.at(-1)[0])} ${foot}L${r1(pts[0][0])} ${foot}Z`;
+  return `<defs><linearGradient id="${g}" x1="0" y1="${r1(top)}" x2="0" y2="${foot}" gradientUnits="userSpaceOnUse">` +
+    `<stop offset="0" class="c-${cls}" stop-opacity="${density}"/><stop offset=".45" class="c-${cls}" stop-opacity="${r1(density * 0.55)}"/><stop offset="1" class="c-${cls}" stop-opacity="0"/></linearGradient></defs>` +
+    `<path d="${body}" fill="url(#${g})"/>` +
+    (outline ? `<path d="${ridgeD}" fill="none" class="s-ink" stroke-width="1.1" opacity=".38" filter="url(#brush)"/>` : '');
+}
+function mist(cx, cy, rx, ry, delay = 0) {
+  const g = id('mist');
+  return `<defs><radialGradient id="${g}"><stop offset="0" class="c-mist" stop-opacity=".95"/><stop offset="1" class="c-mist" stop-opacity="0"/></radialGradient></defs>` +
+    `<g class="drift" style="animation-delay:-${delay}s"><ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="url(#${g})"/></g>`;
+}
+// Red sun by day, a crescent moon by night.
+function orb(cx, cy, r) {
+  const halo = id('halo'), cut = id('cut');
+  return `<defs><radialGradient id="${halo}"><stop offset=".45" class="c-orb" stop-opacity=".35"/><stop offset="1" class="c-orb" stop-opacity="0"/></radialGradient>` +
+    `<mask id="${cut}"><rect x="${cx - r * 2}" y="${cy - r * 2}" width="${r * 4}" height="${r * 4}" fill="#fff"/><circle cx="${r1(cx + r * 0.45)}" cy="${r1(cy - r * 0.25)}" r="${r1(r * 0.92)}" fill="#000"/></mask></defs>` +
+    `<circle class="glow" cx="${cx}" cy="${cy}" r="${r * 2.1}" fill="url(#${halo})"/>` +
+    `<circle class="day f-orb" cx="${cx}" cy="${cy}" r="${r}" opacity=".88" filter="url(#brush)"/>` +
+    `<circle class="night f-orb" cx="${cx}" cy="${cy}" r="${r}" mask="url(#${cut})"/>`;
+}
+// A lone figure in a straw hat, fishing from a small boat.
+function boat(x, y, s = 1) {
+  return `<g transform="translate(${x} ${y}) scale(${s})"><g class="bob">` +
+    '<path class="f-ink" d="M-24-1Q-6 6.5 22-3.2L19.5-1.2Q-4 3.4-24-1Z"/>' +
+    '<path class="f-ink" d="M-6-1.6L-4.6-10.5Q-2.4-12.2-.4-10.6L1.2-1.8Z"/>' +
+    '<path class="f-ink" d="M-9.6-10.4Q-2.6-17.6 6.2-10.6Q-1.8-12.1-9.6-10.4Z"/>' +
+    '<path class="s-ink" fill="none" stroke-width=".8" stroke-linecap="round" d="M.6-6.4Q14-16 30-25"/>' +
+    '<path class="s-ink" fill="none" stroke-width=".4" opacity=".55" d="M30-25L31.5 3"/></g>' +
+    '<path class="s-water" stroke-width=".9" stroke-linecap="round" opacity=".8" d="M-20 4.5H14M-12 8H8M-4 11.2H3"/></g>';
+}
+const birds = (list) => `<g class="fly">${list.map(([x, y, s]) =>
+  `<path class="s-ink" fill="none" stroke-width="${r1(1.1 / s) / 1}" stroke-linecap="round" opacity=".7" transform="translate(${x} ${y}) scale(${s})" d="M0 0Q2.6-2.8 5.2 0Q7.8-2.8 10.4 0"/>`).join('')}</g>`;
+const ripples = (x0, x1, y0, rows, seed) => {
+  const r = rng(seed);
+  let out = '';
+  for (let i = 0; i < rows; i++) {
+    const y = y0 + i * 6.5, a = x0 + r() * (x1 - x0) * 0.6, len = 20 + r() * 70;
+    out += hline(a, Math.min(x1, a + len), y, 'water', { sw: 0.9, opacity: r1(0.75 - i * 0.12) });
+  }
+  return out;
+};
+const fadeMask = (x0, x1, y0, y1, { left = 60, right = 0, bottom = 0 } = {}) => {
+  const m = id('fm'), gx = id('gx'), gy = id('gy');
+  const fx = (v) => r1(v / (x1 - x0)), fy = (v) => r1(v / (y1 - y0));
+  return {
+    id: m,
+    def: `<defs><linearGradient id="${gx}" x1="${x0}" x2="${x1}" y1="0" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff" stop-opacity="0"/>` +
+      `<stop offset="${fx(left)}" stop-color="#fff"/><stop offset="${1 - fx(right)}" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="${right ? 0 : 1}"/></linearGradient>` +
+      `<linearGradient id="${gy}" x1="0" x2="0" y1="${y0}" y2="${y1}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff"/><stop offset="${1 - fy(bottom)}" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="${bottom ? 0 : 1}"/></linearGradient>` +
+      `<mask id="${gx}m"><rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="url(#${gy})"/></mask>` +
+      `<mask id="${m}"><rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="url(#${gx})" mask="url(#${gx}m)"/></mask></defs>`,
+  };
+};
+
+// Columns of the inscription, right to left, then the signature and a small seal.
+function inscription(xRight, top, { size = 14, gap = 1.2, step = 22 } = {}) {
+  const cols = cfg.masthead.inscription.columns;
+  let out = '';
+  cols.forEach((c, i) => {
+    out += rise(0.6 + i * 0.35, `<path class="f-ink" opacity=".86" d="${T.column(xRight - i * step, top, c, { size, gap })}"/>`);
+  });
+  const signX = xRight - cols.length * step + 2;
+  const sign = `${ganzhi}${season}录旧句`;
+  const signTop = top + size * gap * 3.2;
+  out += rise(1.8, `<path class="f-muted" d="${T.column(signX, signTop, sign, { size: size * 0.74, gap: 1.12 })}"/>`);
+  const s = seal(signX - 6.5, signTop + [...sign].length * size * 0.74 * 1.12 + 6, ['涂'], { size: 9, pad: 2.5, rotate: 0 });
+  out += rise(2.1, s.svg);
+  return out;
+}
+
+// ---------- staff ----------
+// Treble staff: lines are E4 G4 B4 D5 F5 from the bottom; one step is half a staff space.
+// Clef and noteheads come from Bravura, engraved to SMuFL proportions.
+const STEPS = { C4: -2, D4: -1, E4: 0, F4: 1, G4: 2, A4: 3, B4: 4, C5: 5, D5: 6, E5: 7, F5: 8 };
+const G_CLEF = 0xe050, WHOLE = 0xe0a2, BLACK = 0xe0a4;
+function staff(x0, x1, bottom, gap = 6, opacity = 1) {
+  let out = '';
+  for (let i = 0; i < 5; i++) out += hline(x0, x1, bottom - i * gap, 'muted', { sw: r1(gap * 0.11), opacity: r1(0.55 * opacity) });
+  return out;
+}
+const noteY = (name, bottom, gap = 6) => bottom - STEPS[name] * (gap / 2);
+const clef = (x, bottom, gap, cls = 'ink', opacity = 0.8) =>
+  `<path class="f-${cls}" opacity="${opacity}" d="${T.music(x, bottom - gap, G_CLEF, { space: gap }).d}"/>`;
+// Ledger lines for notes below the staff, a little wider than the head.
+function ledgers(x, w, name, bottom, gap) {
+  let out = '';
+  for (let s = -2; s >= STEPS[name]; s -= 2) out += hline(x - gap * 0.3, x + w + gap * 0.3, bottom - s * (gap / 2), 'muted', { sw: r1(gap * 0.16) });
+  return out;
+}
+// x is the left edge of the notehead.
+function note(x, name, bottom, { gap = 6, whole = false, cls = 'ink' } = {}) {
+  const y = noteY(name, bottom, gap);
+  const head = T.music(x, y, whole ? WHOLE : BLACK, { space: gap });
+  let out = ledgers(x, head.width, name, bottom, gap) + `<path class="f-${cls}" d="${head.d}"/>`;
+  if (!whole) {
+    const down = STEPS[name] >= 4, sw = gap * 0.12;
+    const sx = down ? x + sw / 2 : x + head.width - sw / 2;
+    out += `<line x1="${r1(sx)}" x2="${r1(sx)}" y1="${r1(y + (down ? 0.17 : -0.17) * gap)}" y2="${r1(down ? y + gap * 3.5 : y - gap * 3.5)}" class="s-${cls}" stroke-width="${r1(sw)}"/>`;
+  }
+  return out;
+}
+
+// ---------- pieces ----------
+const M = cfg.masthead;
+
+function mastheadPainting(x0, x1, y0, y1, narrow) {
+  const w = x1 - x0;
+  const at = (f) => x0 + w * f;
+  const fm = fadeMask(x0, x1, y0, y1, { left: narrow ? 30 : 70, right: narrow ? 0 : 10, bottom: 26 });
+  const water = y1 - 40;
+  let land = orb(r1(at(0.82)), y0 + (narrow ? 46 : 62), narrow ? 16 : 19);
+  land += birds([[r1(at(0.5)), y0 + 92, 1], [r1(at(0.535)), y0 + 84, 0.8], [r1(at(0.565)), y0 + 98, 0.65]]);
+  land += `<g class="fade" style="animation-delay:.1s">${mountain(ridge(at(0.2), x1, water - 44, (water - y0) * 0.62, 7, { peaks: 3 }), water, 'm1')}</g>`;
+  land += mist(r1(at(0.62)), water - 46, w * 0.42, 16, 4);
+  land += `<g class="fade" style="animation-delay:.5s">${mountain(ridge(at(0.34), x1, water - 20, (water - y0) * 0.42, 21, { peaks: 3 }), water, 'm2')}</g>`;
+  land += mist(r1(at(0.75)), water - 16, w * 0.36, 11, 11);
+  land += `<g class="fade" style="animation-delay:.9s">${mountain(ridge(at(0.56), x1 + 10, water + 2, (water - y0) * 0.26, 5, { peaks: 2 }), water + 6, 'm3', { outline: true })}</g>`;
+  land += `<g class="fade" style="animation-delay:1.3s">${ripples(at(0.25), x1, water + 10, 4, 3)}${boat(r1(at(0.47)), water + 12, narrow ? 0.9 : 1)}</g>`;
+  const ins = narrow ? inscription(x0 + 112, y0 + 26, { size: 13, step: 20 }) : inscription(at(0.215), y0 + 30);
+  return `${fm.def}<g mask="url(#${fm.id})">${land}</g>${ins}`;
+}
+
+function mastheadText(x, top, narrow) {
+  const nameSize = narrow ? 66 : 88;
+  let out = '', y = top;
+  out += rise(0, text(x + 2, y, M.eyebrow, { size: narrow ? 12 : 13, fill: 'muted', spacing: 3 }));
+  y += narrow ? 72 : 88;
+  const nameW = tw(M.name, nameSize, 'italic');
+  out += rise(0.15, text(x - 2, y, M.name, { size: nameSize, face: 'italic' }));
+  const s = seal(x + nameW + 12, y - nameSize * 0.66, ['涂鸦'], { size: narrow ? 14 : 16, pad: 5 });
+  out += rise(0.9, s.svg);
+  // A single tapered brush stroke under the name, revealed as if being drawn.
+  const by = y + (narrow ? 14 : 18), bw = nameW * 0.98, t0 = narrow ? 2.6 : 3.4;
+  const bx = (f) => r1(x + 2 + bw * f);
+  const stroke = `M${bx(0)} ${r1(by + 1)}C${bx(0.3)} ${r1(by - 2 - t0 * 0.6)} ${bx(0.7)} ${r1(by + 2 - t0 * 0.5)} ${bx(1)} ${r1(by - 2.4)}` +
+    `C${bx(0.7)} ${r1(by + 2 + t0 * 0.35)} ${bx(0.3)} ${r1(by - 2 + t0 * 0.55)} ${bx(0)} ${r1(by + 1)}Z`;
+  const bm = id('bm');
+  out += `<defs><mask id="${bm}"><path class="draw" pathLength="1" style="animation-delay:.5s" fill="none" stroke="#fff" stroke-width="14" stroke-linecap="round" d="M${bx(-0.02)} ${by}H${bx(1.03)}"/></mask></defs>` +
+    `<path class="f-ink" opacity=".82" filter="url(#brush)" mask="url(#${bm})" d="${stroke}"/>`;
+  y = by + (narrow ? 40 : 44);
+  out += rise(0.35, text(x, y, M.taglineZh, { size: narrow ? 18 : 21, spacing: 1 }));
+  y += narrow ? 26 : 30;
+  out += rise(0.45, text(x, y, M.taglineEn, { size: narrow ? 14 : 15.5, face: 'italic', fill: 'sub' }));
+  y += narrow ? 30 : 34;
+  out += rise(0.55, hline(x, x + 36, y - 6, 'seal', { sw: 1.4 }));
+  y += narrow ? 22 : 24;
+  const lz = text(x, y, M.latelyZh, { size: narrow ? 14 : 15, fill: 'sub', spacing: 0.5 });
+  const lzW = tw(M.latelyZh, narrow ? 14 : 15, 'kai', 0.5);
+  out += rise(0.65, lz + `<rect class="blink f-seal" x="${r1(x + lzW + 5)}" y="${y - 13}" width="7" height="15" rx="1"/>`);
+  y += narrow ? 21 : 22;
+  out += rise(0.7, text(x, y, M.latelyEn, { size: narrow ? 12.5 : 13.5, face: 'italic', fill: 'muted' }));
+  y += narrow ? 32 : 34;
+  const site = `${cfg.site.label} ↗`;
+  const siteW = tw(site, narrow ? 14 : 15, 'italic');
+  out += rise(0.8, text(x, y, site, { size: narrow ? 14 : 15, face: 'italic', fill: 'seal' }) +
+    text(x + siteW + 14, y, `·  ${M.stack}`, { size: narrow ? 13 : 14, face: 'italic', fill: 'muted' }));
+  return { svg: out, bottom: y };
+}
+
+function masthead(mode) {
+  const title = `${M.name} — ${M.taglineZh} ${M.taglineEn}`;
+  if (mode === 'narrow') {
+    const W = 440;
+    const paint = mastheadPainting(0, W, 0, 236, true);
+    const t = mastheadText(20, 268, true);
+    return svg(mode, W, t.bottom + 26, title, paint + t.svg);
+  }
+  const t = mastheadText(36, 52, false);
+  return svg(mode, 900, 352, title, mastheadPainting(450, 900, 6, 346, false) + t.svg);
+}
+
+function worksHead(mode) {
+  const W = cfg.works;
+  const narrow = mode === 'narrow';
+  const width = narrow ? 440 : 900, x = narrow ? 20 : 36;
+  let out = '';
+  const zhSize = narrow ? 26 : 30;
+  out += rise(0, text(x, 62, W.zh, { size: zhSize, spacing: 4 }));
+  out += rise(0.1, text(x + tw(W.zh, zhSize, 'kai', 4) + 16, 61, W.en, { size: narrow ? 14 : 16, face: 'italic', fill: 'muted' }));
+  out += rise(0.2, text(x, 94, W.lineZh, { size: narrow ? 13 : 14, fill: 'sub', spacing: 1 }));
+  // The four works, sounded together: a C major chord (C E G C) in one bar, closed by a final barline.
+  const s1 = width - (narrow ? 20 : 36), s0 = s1 - (narrow ? 170 : 300), bottom = 82, gap = 8;
+  const fm = fadeMask(s0, s1 + 2, 20, 118, { left: narrow ? 40 : 110 });
+  const cx = s1 - (narrow ? 46 : 58), clefX = s1 - (narrow ? 136 : 150);
+  const chord = ['C4', 'E4', 'G4', 'C5'].map((n, i) => rise(0.5 + i * 0.18, note(cx, n, bottom, { gap, whole: true, cls: n === 'C5' ? 'seal' : 'ink' }))).join('');
+  out += `${fm.def}<g mask="url(#${fm.id})">${staff(s0, s1, bottom, gap)}</g>` + rise(0.3, clef(clefX, bottom, gap)) +
+    `<line x1="${r1(s1 - gap * 0.9)}" x2="${r1(s1 - gap * 0.9)}" y1="${bottom - gap * 4}" y2="${bottom}" class="s-muted" stroke-width="${r1(gap * 0.16)}" opacity=".8"/>` +
+    `<line x1="${r1(s1 - gap * 0.25)}" x2="${r1(s1 - gap * 0.25)}" y1="${bottom - gap * 4}" y2="${bottom}" class="s-muted" stroke-width="${r1(gap * 0.5)}" opacity=".8"/>` + chord;
+  return svg(mode, width, 124, `${W.zh} · ${W.en}`, out);
+}
+
+function work(item, i, mode) {
+  const narrow = mode === 'narrow';
+  const name = item.repo.split('/')[1];
+  const title = `${item.repo}: ${item.zh} ${item.en}`;
+  const width = narrow ? 440 : 900;
+  const right = width - (narrow ? 20 : 36);
+  const gap = 5, sx0 = narrow ? 12 : 30, sx1 = narrow ? 54 : 96, x = narrow ? 64 : 118, bottom = 56;
+  let out = staff(sx0, sx1, bottom, gap, 0.9) + clef(sx0 + 2, bottom, gap, 'muted', 0.75) +
+    `<line x1="${sx1}" x2="${sx1}" y1="${bottom - gap * 4}" y2="${bottom}" class="s-muted" stroke-width="${r1(gap * 0.16)}" opacity=".5"/>`;
+  out += rise(0.15 + i * 0.08, note(sx1 - (narrow ? 15 : 19), item.note, bottom, { gap, cls: i === 0 ? 'seal' : 'ink' }));
+  const nameSize = narrow ? 23 : 27;
+  out += rise(0.05, text(x, 44, name, { size: nameSize, face: 'serif' }));
+  const langSize = narrow ? 13 : 14;
+  const langW = tw(item.lang, langSize, 'italic');
+  out += rise(0.1, text(right, 44, item.lang, { size: langSize, face: 'italic', fill: 'muted', anchor: 'end' }));
+  // Dotted leader between name and language, like a table of contents.
+  const d0 = x + tw(name, nameSize, 'serif') + 14, d1 = right - langW - 12;
+  let dots = '';
+  for (let dx = d0; dx <= d1; dx += 7) dots += `<circle cx="${r1(dx)}" cy="39.5" r=".9"/>`;
+  out += rise(0.1, `<g class="f-muted" opacity=".7">${dots}</g>`);
+
+  const zhSize = narrow ? 14.5 : 15, enSize = narrow ? 12.5 : 13.5;
+  let y = 72, h;
+  if (!narrow) {
+    const asideW = item.aside ? tw(item.aside, 13, 'kai', 1) + 30 : 0;
+    const zh = T.wrap(item.zh, { size: zhSize, max: right - x - asideW })[0];
+    out += rise(0.2, text(x, y, zh, { size: zhSize, fill: 'sub' }));
+    if (item.aside) {
+      out += rise(0.35, `<circle class="f-seal" cx="${r1(right - asideW + 18)}" cy="${y - 4.5}" r="2"/>` +
+        text(right, y, item.aside, { size: 13, fill: 'seal', anchor: 'end', spacing: 1 }));
+    }
+    out += rise(0.25, text(x, y + 21, item.en, { size: enSize, face: 'italic', fill: 'muted' }));
+    h = 112;
+  } else {
+    for (const l of T.wrap(item.zh, { size: zhSize, max: right - x })) { out += rise(0.2, text(x, y, l, { size: zhSize, fill: 'sub' })); y += 21; }
+    for (const l of T.wrap(item.en, { size: enSize, face: 'italic', max: right - x })) { out += rise(0.25, text(x, y, l, { size: enSize, face: 'italic', fill: 'muted' })); y += 18; }
+    if (item.aside) {
+      y += 4;
+      out += rise(0.35, `<circle class="f-seal" cx="${x + 2}" cy="${y - 4.5}" r="2"/>` + text(x + 10, y, item.aside, { size: 12.5, fill: 'seal', spacing: 1 }));
+      y += 4;
+    }
+    h = Math.max(96, y + 16);
+  }
+  out += hline(x, right, h - 6, 'line', { opacity: 0.8 });
+  return svg(mode, width, h, title, out);
+}
+
+// Each group starts with a seal floated left (align="left", which GitHub keeps; GitHub also adds 20px
+// of padding to its right), then a small italic subtitle and the chips flowing beside it.
+// Wide pages: a horizontal seal the height of a chip, at the text column of the headings (36 of 900),
+// so the whole group reads as one line. Phones: a vertical seal at the left edge and no subtitle; the
+// seal's image is tall enough (66px) that two wrapped lines of chips stay beside it, which is all
+// they need on screens 305px and wider, so every line starts at the same x.
+const CHIP_LINE = 37;
+function chipLabel(label, mode) {
+  if (mode === 'narrow') {
+    // The seal spans both lines of chips: from the top of the first chip (y 3.5) to the bottom of the
+    // second, one line pitch (37px on GitHub's 16px / 1.5 text with 30px images) further down.
+    const size = 15, w = 28, h = CHIP_LINE + 23, n = [...label].length;
+    const gap = n > 1 ? (h - 16 - size) / size / (n - 1) : 1;
+    return svg(mode, w, 66, label, `<rect x="0" y="3.5" width="${w}" height="${h}" rx="3" class="f-seal"/>` +
+      `<path class="f-paper" d="${T.column(w / 2, 3.5 + 8 - size * 0.06, label, { size, gap })}"/>`);
+  }
+  const x = 36, lw = tw(label, 13, 'kai', 2) + 14;
+  return svg(mode, Math.ceil(x + lw), 30, label, `<rect x="${x}" y="3.5" width="${r1(lw)}" height="23" rx="3" class="f-seal"/>` +
+    text(x + 7, 20, label, { size: 13, fill: 'paper', spacing: 2 }));
+}
+// The subtitle touches the first chip in the README, so its own width carries the gap on wide pages.
+const subtitle = (en, mode) => mode === 'narrow'
+  ? `<svg xmlns="http://www.w3.org/2000/svg" width="0" height="30"/>\n`
+  : svg(mode, Math.ceil(tw(en, 13.5, 'italic') + 10), 30, en, text(0, 20, en, { size: 13.5, face: 'italic', fill: 'muted' }));
+function chip(name, mode) {
+  const face = /[^\x00-\x7f]/.test(name) ? 'kai' : 'serif';
+  const size = face === 'kai' ? 13 : 14.5;
+  const w = Math.ceil(tw(name, size, face) + 24);
+  return svg(mode, w, 30, name,
+    `<rect x=".5" y="3.5" width="${w - 1}" height="23" rx="11.5" class="f-paper s-line"/>` + text(w / 2, 20, name, { size, face, fill: 'sub', anchor: 'middle' }));
+}
+
+function colophon(mode) {
+  const C = cfg.colophon;
+  const narrow = mode === 'narrow';
+  const W = narrow ? 440 : 900, cx = W / 2;
+  const size = narrow ? 18 : 22, spacing = narrow ? 1.5 : 2.5;
+  const lines = narrow ? C.lines.flatMap((l) => T.wrap(l, { size, max: W - 40 })) : C.lines;
+  let out = '', y = 40;
+  out += rise(0, hline(cx - 46, cx - 10, y, 'muted', { opacity: 0.6 }) + `<circle cx="${cx}" cy="${y}" r="2.2" class="f-seal"/>` + hline(cx + 10, cx + 46, y, 'muted', { opacity: 0.6 }));
+  y += narrow ? 48 : 58;
+  lines.forEach((l, i) => { out += rise(0.2 + i * 0.25, text(cx, y, l, { size, anchor: 'middle', spacing })); y += narrow ? 32 : 40; });
+  y += 2;
+  const srcSize = narrow ? 12.5 : 13.5;
+  const srcW = tw(`— ${C.source}`, srcSize, 'kai', 1);
+  out += rise(0.8, text(cx - 16, y, `— ${C.source}`, { size: srcSize, fill: 'muted', anchor: 'middle', spacing: 1 }));
+  const sealed = seal(r1(cx - 16 + srcW / 2 + 10), y - 26, ['涂鸦'], { size: 11, pad: 3, rotate: 4 });
+  out += rise(1.1, sealed.svg);
+  y += narrow ? 30 : 34;
+  out += rise(1, text(cx, y, `${C.caption}  ·  ${cfg.since} — ${here.year}`, { size: 11, face: 'serif', fill: 'muted', anchor: 'middle', spacing: 3 }));
+  // Far hills along the bottom, fading out at both ends.
+  const top = y - 4, foot = top + (narrow ? 72 : 96);
+  const fm = fadeMask(0, W, top - 40, foot, { left: W * 0.3, right: W * 0.3, bottom: 10 });
+  let hills = mountain(ridge(-20, W + 20, foot - 6, foot - top - 6, 33, { peaks: narrow ? 3 : 5 }), foot, 'm1', { density: 0.9 });
+  hills += mountain(ridge(W * 0.12, W * 0.88, foot, (foot - top) * 0.5, 12, { peaks: narrow ? 2 : 4 }), foot, 'm2', { density: 0.85 });
+  hills += boat(r1(W * 0.56), foot - 4, narrow ? 0.7 : 0.8);
+  hills += birds([[r1(W * 0.36), top + 26, 0.8], [r1(W * 0.385), top + 20, 0.6]]);
+  out += `${fm.def}<g mask="url(#${fm.id})" class="fade" style="animation-delay:.6s">${hills}</g>`;
+  return svg(mode, W, foot, `${C.lines.join('')} — ${C.source}`, out);
+}
+
+// ---------- output ----------
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9_.-]/g, '-');
+const site = cfg.site.url;
+const pieces = [
+  { name: 'masthead', href: site, alt: `${M.name} — ${M.taglineZh} ${M.taglineEn}`, render: masthead },
+  { name: 'works', alt: `${cfg.works.zh} · ${cfg.works.en}`, render: worksHead, join: true },
+  ...cfg.works.items.map((item, i) => ({
+    name: `work-${slug(item.repo.split('/')[1])}`, href: `https://github.com/${item.repo}`, alt: `${item.repo}: ${item.en}`,
+    render: (mode) => work(item, i, mode), join: true,
+  })),
+];
+const chipGroups = [cfg.tunes, cfg.ensemble].map((g, gi) => ({
+  label: { name: `chip-${gi ? 'ensemble' : 'tunes'}`, alt: g.label, render: (mode) => chipLabel(g.label, mode) },
+  subtitle: { name: `chip-${gi ? 'ensemble' : 'tunes'}-en`, alt: g.en, render: (mode) => subtitle(g.en, mode) },
+  items: g.items.map((it) => ({ name: `chip-${gi ? 'e' : 't'}-${slug(it.name === '全部' ? 'all' : it.name)}`, href: it.href, alt: it.name, render: (mode) => chip(it.name, mode) })),
+}));
+const tail = { name: 'colophon', href: site, alt: `${cfg.colophon.lines.join('')} — ${cfg.colophon.source}`, render: colophon };
+
+const assets = new URL('assets/', root);
+for (const f of await readdir(assets)) if (f.endsWith('.svg')) await rm(new URL(f, assets));
+for (const p of [...pieces, tail]) for (const mode of ['light', 'dark', 'narrow']) await writeFile(new URL(`${p.name}-${mode}.svg`, assets), p.render(mode));
+for (const g of chipGroups) for (const p of [g.label, g.subtitle, ...g.items]) for (const mode of ['light', 'dark', 'narrow']) await writeFile(new URL(`${p.name}-${mode}.svg`, assets), p.render(mode));
+
+const CDN = `https://raw.githubusercontent.com/${cfg.user}/${cfg.user}/main/assets`;
+const wrapLink = (href, inner) => (href ? `<a href="${esc(href)}">${inner}</a>` : inner);
+const pic = (p, base) => wrapLink(p.href, `<picture><source media="(max-width: 600px)" srcset="${base}/${p.name}-narrow.svg">` +
+  `<source media="(prefers-color-scheme: dark)" srcset="${base}/${p.name}-dark.svg"><img src="${base}/${p.name}-light.svg" alt="${esc(p.alt)}" width="100%"></picture>`);
+const chipPic = (p, base) => wrapLink(p.href, `<picture><source media="(max-width: 600px)" srcset="${base}/${p.name}-narrow.svg"><source media="(prefers-color-scheme: dark)" srcset="${base}/${p.name}-dark.svg">` +
+  `<img src="${base}/${p.name}-light.svg" alt="${esc(p.alt)}" height="30"></picture>`);
+const sealPic = (p, base) => `<picture><source media="(max-width: 600px)" srcset="${base}/${p.name}-narrow.svg">` +
+  `<source media="(prefers-color-scheme: dark)" srcset="${base}/${p.name}-dark.svg"><img src="${base}/${p.name}-light.svg" alt="${esc(p.alt)}" align="left"></picture>`;
+const page = (base) => [
+  `<p>\n  ${pic(pieces[0], base)}\n</p>`,
+  `<p>\n${pieces.filter((p) => p.join).map((p) => `  ${pic(p, base)}`).join('\n')}\n</p>`,
+  ...chipGroups.map((g) => `<p>\n  ${sealPic(g.label, base)}\n  ${chipPic(g.subtitle, base)}${g.items.map((p) => chipPic(p, base)).join('\n  ')}\n  <br clear="left">\n</p>`),
+  `<p>\n  ${pic(tail, base)}\n</p>`,
+].join('\n\n');
+
+await writeFile(new URL('README.md', root), `<!-- Generated by scripts/render.mjs from data/config.json. Edit the config, not this file. -->\n\n${page(CDN)}\n`);
+
+// Local preview that mimics GitHub's light/dark themes and the phone width.
+const preview = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>keakon · profile preview</title><style>
+body{margin:0;background:#f6f8fa;font:14px -apple-system,sans-serif;color:#1f2328}body.dark{background:#010409;color:#f0f6fc}
+.bar{position:sticky;top:0;display:flex;gap:8px;padding:10px 16px;background:inherit;border-bottom:1px solid #d1d9e0;z-index:2}
+button{font:inherit;padding:4px 12px;border:1px solid #d1d9e0;border-radius:6px;background:#fff;cursor:pointer}
+.shell{max-width:896px;margin:24px auto;padding:32px;background:#fff;border:1px solid #d1d9e0;border-radius:6px}
+.dark .shell{background:#0d1117;border-color:#30363d}.shell.narrow{max-width:440px;padding:16px}
+.shell p{margin:0 0 16px}.shell img{max-width:100%}.shell img[align=left]{padding-right:20px}
+</style></head><body><div class="bar"><button data-t="light">浅色</button><button data-t="dark">深色</button><button data-w="wide">宽屏</button><button data-w="narrow">手机</button></div>
+<div class="shell" id="s">${page('assets')}</div><script>
+const s=document.getElementById('s');
+function apply(){const dark=document.body.classList.contains('dark'),narrow=s.classList.contains('narrow');
+for(const p of s.querySelectorAll('picture')){const img=p.querySelector('img');const hasNarrow=true;
+p.querySelectorAll('source').forEach(x=>x.remove());img.src=img.src.replace(/-(light|dark|narrow)\\.svg$/,'-'+(narrow&&hasNarrow?'narrow':dark?'dark':'light')+'.svg')}}
+apply();
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{document.body.classList.toggle('dark',b.dataset.t==='dark');apply()});
+document.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>{s.classList.toggle('narrow',b.dataset.w==='narrow');apply()});
+</script></body></html>
+`;
+await writeFile(new URL('preview.html', root), preview);
+console.log('rendered README.md, preview.html and assets/');
