@@ -58,6 +58,7 @@
   "tunes": {
     "label": "小调",
     "en": "other tunes",
+    "rows": [2, 2],
     "items": [
       { "name": "chord-gateway", "href": "https://github.com/keakon/chord-gateway" },
       { "name": "claude-code-cost", "href": "https://github.com/keakon/claude-code-cost" },
@@ -68,6 +69,7 @@
   "ensemble": {
     "label": "合奏",
     "en": "played along",
+    "rows": [3, 3],
     "items": [
       { "name": "tornado", "href": "https://github.com/tornadoweb/tornado/pulls?q=is%3Apr+author%3Akeakon+is%3Amerged" },
       { "name": "gunicorn", "href": "https://github.com/benoitc/gunicorn/pulls?q=is%3Apr+author%3Akeakon+is%3Amerged" },

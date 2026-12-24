@@ -388,33 +388,28 @@ function work(item, i, mode) {
   return svg(mode, width, h, title, out);
 }
 
-// Each group starts with a seal floated left (align="left", which GitHub keeps; GitHub also adds 20px
-// of padding to its right), then a small italic subtitle and the chips flowing beside it.
-// Wide pages: a horizontal seal the height of a chip, at the text column of the headings (36 of 900),
-// so the whole group reads as one line. Phones: a vertical seal at the left edge and no subtitle; the
-// seal's image is tall enough (66px) that two wrapped lines of chips stay beside it, which is all
-// they need on screens 320px and wider, so every line starts at the same x.
+// Each group is a vertical seal floated left (align="left", which GitHub keeps; GitHub adds 20px of
+// padding to its right) beside exactly two rows of chips, split with a <br> in the README. Fixed rows
+// keep the seal the same height as the chips at every width: both rows fit beside it from 320px
+// phones up. The seal runs from the top of the first row (y 3.5) to the bottom of the second.
+// Wide and medium pages also set the English subtitle as a narrow rotated column beside the seal;
+// phones leave it out to keep room for the chips. The seal starts at the text column of each layout.
 const CHIP_LINE = 36; // measured on GitHub: 14px / 21px text with 30px images
-function chipLabel(label, mode) {
-  if (mode === 'narrow') {
-    // The seal spans both lines of chips: from the top of the first chip (y 3.5) to the bottom of the
-    // second, one line pitch further down.
-    // Set in 8px from the edge so the group sits under the works' staves rather than outside them.
-    const size = 15, w = 28, x = 8, h = CHIP_LINE + 23, n = [...label].length;
-    const gap = n > 1 ? (h - 16 - size) / size / (n - 1) : 1;
-    return svg(mode, x + w, 66, label, `<rect x="${x}" y="3.5" width="${w}" height="${h}" rx="3" class="f-seal"/>` +
-      `<path class="f-paper" d="${T.column(x + w / 2, 3.5 + 8 - size * 0.06, label, { size, gap })}"/>`, { page: false });
+function chipLabel(label, en, mode) {
+  const size = 15, w = 28, h = CHIP_LINE + 23, n = [...label].length;
+  const x = mode === 'narrow' ? 8 : mode === 'mid' ? 14 : 36;
+  const gap = n > 1 ? (h - 16 - size) / size / (n - 1) : 1;
+  let body = `<rect x="${x}" y="3.5" width="${w}" height="${h}" rx="3" class="f-seal"/>` +
+    `<path class="f-paper" d="${T.column(x + w / 2, 3.5 + 8 - size * 0.06, label, { size, gap })}"/>`;
+  let width = x + w;
+  if (mode !== 'narrow') {
+    // Rotated a quarter turn so it reads downward, its top aligned with the seal's.
+    const col = x + w + 8; // descenders fall toward the seal after the turn
+    body += `<g transform="translate(${col} 5) rotate(90)">${text(0, 0, en, { size: 11, face: 'italic', fill: 'muted', spacing: 0.4 })}</g>`;
+    width = col + 8;
   }
-  // 40 tall although the seal is a chip's height (lines are 36px apart): in windows where the README column is narrower
-  // than one line of chips (about 1012–1050px), the second line still starts beside the seal.
-  const x = mode === 'mid' ? 14 : 36, lw = tw(label, 13, 'kai', 2) + 14; // mid: the stacked layout's text column
-  return svg(mode, Math.ceil(x + lw), 40, label, `<rect x="${x}" y="3.5" width="${r1(lw)}" height="23" rx="3" class="f-seal"/>` +
-    text(x + 7, 20, label, { size: 13, fill: 'paper', spacing: 2 }), { page: false });
+  return svg(mode, Math.ceil(width), 66, `${label} · ${en}`, body, { page: false });
 }
-// The subtitle touches the first chip in the README, so its own width carries the gap on wide pages.
-const subtitle = (en, mode) => mode === 'narrow'
-  ? `<svg xmlns="http://www.w3.org/2000/svg" width="0" height="30"/>\n`
-  : svg(mode, Math.ceil(tw(en, 13.5, 'italic') + 10), 30, en, text(0, 20, en, { size: 13.5, face: 'italic', fill: 'muted' }), { page: false });
 function chip(name, mode) {
   const face = /[^\x00-\x7f]/.test(name) ? 'kai' : 'serif';
   const size = face === 'kai' ? 13 : 14.5;
@@ -464,8 +459,8 @@ const pieces = [
   })),
 ];
 const chipGroups = [cfg.tunes, cfg.ensemble].map((g, gi) => ({
-  label: { name: `chip-${gi ? 'ensemble' : 'tunes'}`, alt: g.label, render: (mode) => chipLabel(g.label, mode) },
-  subtitle: { name: `chip-${gi ? 'ensemble' : 'tunes'}-en`, alt: g.en, render: (mode) => subtitle(g.en, mode) },
+  label: { name: `chip-${gi ? 'ensemble' : 'tunes'}`, alt: `${g.label} · ${g.en}`, render: (mode) => chipLabel(g.label, g.en, mode) },
+  rows: g.rows,
   items: g.items.map((it) => ({ name: `chip-${gi ? 'e' : 't'}-${slug(it.name === '全部' ? 'all' : it.name)}`, href: it.href, alt: it.name, render: (mode) => chip(it.name, mode) })),
 }));
 const tail = { name: 'colophon', href: site, alt: `${cfg.colophon.lines.join('')} — ${cfg.colophon.source}`, render: colophon };
@@ -473,8 +468,8 @@ const tail = { name: 'colophon', href: site, alt: `${cfg.colophon.lines.join('')
 const assets = new URL('assets/', root);
 for (const f of await readdir(assets)) if (f.endsWith('.svg')) await rm(new URL(f, assets));
 for (const p of [...pieces, tail]) for (const mode of ['light', 'dark', 'narrow', 'mid']) await writeFile(new URL(`${p.name}-${mode}.svg`, assets), p.render(mode));
-for (const g of chipGroups) for (const p of [g.label, g.subtitle, ...g.items]) for (const mode of ['light', 'dark', 'narrow']) await writeFile(new URL(`${p.name}-${mode}.svg`, assets), p.render(mode));
-// Only the seal moves in medium windows; chips and subtitles keep their wide light/dark versions.
+for (const g of chipGroups) for (const p of [g.label, ...g.items]) for (const mode of ['light', 'dark', 'narrow']) await writeFile(new URL(`${p.name}-${mode}.svg`, assets), p.render(mode));
+// Only the seal changes in medium windows; chips keep their wide light/dark versions.
 for (const g of chipGroups) await writeFile(new URL(`${g.label.name}-mid.svg`, assets), g.label.render('mid'));
 
 const CDN = `https://raw.githubusercontent.com/${cfg.user}/${cfg.user}/main/assets`;
@@ -490,7 +485,11 @@ const sealPic = (p, base) => `<picture><source media="(max-width: 600px)" srcset
 const page = (base) => [
   `<p>\n  ${pic(pieces[0], base)}\n</p>`,
   `<p>\n${pieces.filter((p) => p.join).map((p) => `  ${pic(p, base)}`).join('\n')}\n</p>`,
-  ...chipGroups.map((g) => `<p>\n  ${sealPic(g.label, base)}\n  ${chipPic(g.subtitle, base)}${g.items.map((p) => chipPic(p, base)).join('\n  ')}\n  <br clear="left">\n</p>`),
+  ...chipGroups.map((g) => {
+    const first = g.items.slice(0, g.rows[0]), second = g.items.slice(g.rows[0]);
+    const row = (items) => items.map((p) => `  ${chipPic(p, base)}`).join('\n');
+    return `<p>\n  ${sealPic(g.label, base)}\n${row(first)}<br>\n${row(second)}\n  <br clear="left">\n</p>`;
+  }),
   `<p>\n  ${pic(tail, base)}\n</p>`,
 ].join('\n\n');
 
