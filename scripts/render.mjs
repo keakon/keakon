@@ -399,35 +399,45 @@ function work(item, i, mode) {
 // Images in a row touch (no whitespace between them), so the gaps are part of the images.
 const EMPTY = '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0"/>\n';
 const WIDE_ONLY = new Set(['light', 'dark']);
-const SEAL_X = { light: 34, dark: 34, mid: 14, narrow: 8 }; // the text column of each layout
+const SEAL_X = { light: 0, dark: 0, mid: 0, narrow: 0 }; // the block is centred, so no indent
 const chipW = (name, mode) => {
   const face = /[^\x00-\x7f]/.test(name) ? 'kai' : 'serif';
   return Math.ceil(tw(name, face === 'kai' ? 13 : 14.5, face) + (mode === 'narrow' ? 20 : 24));
 };
 const CHIP_GAP = (mode) => (mode === 'narrow' ? 5 : 6);
-function chip(name, mode) {
+// Every image in a chip line is ROW tall and top-aligned (align="top"), so lines sit exactly ROW
+// apart with no gap between them; that lets the two halves of a seal meet into one block.
+// `lift` adds room above a whole line: on stacked layouts it separates the second group.
+const ROW = 34, PILL_Y = 5.5, PILL_H = 23;
+function chip(name, mode, { lift = 0 } = {}) {
   const face = /[^\x00-\x7f]/.test(name) ? 'kai' : 'serif';
   const size = face === 'kai' ? 13 : 14.5;
   // Slightly tighter on phones, so a row still fits beside its seal on a 320px screen.
-  const w = chipW(name, mode);
-  return svg(mode, w + CHIP_GAP(mode), 30, name,
-    `<rect x=".5" y="3.5" width="${w - 1}" height="23" rx="11.5" class="f-paper s-line"/>` + text(w / 2, 20, name, { size, face, fill: 'sub', anchor: 'middle' }), { page: false });
+  const w = chipW(name, mode), y = lift + PILL_Y;
+  return svg(mode, w + CHIP_GAP(mode), ROW + lift, name,
+    `<rect x=".5" y="${y}" width="${w - 1}" height="${PILL_H}" rx="11.5" class="f-paper s-line"/>` +
+    text(w / 2, y + 16.5, name, { size, face, fill: 'sub', anchor: 'middle' }), { page: false });
 }
-// One character of the group name in a seal, the height of a chip, plus an English word on wide
-// and medium pages. `wordW` is the widest word in all groups, so every row's chips start together.
-// `lift` adds room above the seal: on stacked layouts it separates the second group from the first.
-function sealPiece(ch, word, wordW, mode, { lift = 0 } = {}) {
-  const x = SEAL_X[mode], y = 3.5 + lift;
-  let body = `<rect x="${x}" y="${y}" width="23" height="23" rx="2.5" class="f-seal"/>` +
-    text(x + 11.5, y + 16.5, ch, { size: 14, fill: 'paper', anchor: 'middle' });
-  let width = x + 23 + 10;
+// One half of a two-character seal: the top half runs from the first pill's top to the bottom of
+// its line, the bottom half from the top of its line to the second pill's bottom, so together they
+// read as one seal. An English word sits beside each half on wide and medium pages.
+// `wordW` is the widest word in all groups, so every row's chips start together.
+function sealPiece(ch, word, wordW, mode, half, { lift = 0 } = {}) {
+  const x = SEAL_X[mode], w = 25, r = 3;
+  const top = half === 0 ? lift + PILL_Y : 0, bottom = half === 0 ? lift + ROW : PILL_Y + PILL_H;
+  const d = half === 0
+    ? `M${x} ${bottom}V${top + r}Q${x} ${top} ${x + r} ${top}H${x + w - r}Q${x + w} ${top} ${x + w} ${top + r}V${bottom}Z`
+    : `M${x} ${top}V${bottom - r}Q${x} ${bottom} ${x + r} ${bottom}H${x + w - r}Q${x + w} ${bottom} ${x + w} ${bottom - r}V${top}Z`;
+  const cy = lift + PILL_Y + PILL_H / 2 + (half === 0 ? 2 : -2); // nudged toward the seal's middle
+  let body = `<path class="f-seal" d="${d}"/>` + text(x + w / 2, cy + 5.2, ch, { size: 14.5, fill: 'paper', anchor: 'middle' });
+  let width = x + w + 10;
   if (mode !== 'narrow') {
-    body += text(x + 29, y + 15.5, word, { size: 11, face: 'italic', fill: 'muted', spacing: 0.3 });
-    width = x + 29 + wordW + 14;
+    body += text(x + w + 6, lift + PILL_Y + 16, word, { size: 11, face: 'italic', fill: 'muted', spacing: 0.3 });
+    width = x + w + 6 + wordW + 14;
   }
-  return svg(mode, Math.ceil(width), 30 + lift, `${ch} ${word}`, body, { page: false });
+  return svg(mode, Math.ceil(width), ROW + lift, `${ch} ${word}`, body, { page: false });
 }
-const spacer = (w, mode) => svg(mode, Math.max(0, Math.round(w)), 30, '', '', { page: false });
+const spacer = (w, mode) => svg(mode, Math.max(0, Math.round(w)), ROW, '', '', { page: false });
 
 function colophon(mode) {
   const C = cfg.colophon;
@@ -436,7 +446,7 @@ function colophon(mode) {
   const size = narrow ? 18 : 22, spacing = narrow ? 1.5 : 2.5;
   const lines = narrow ? C.lines.flatMap((l) => T.wrap(l, { size, max: W - 40 })) : C.lines;
   // Wide pages already have two empty lines (42px) above, left by the stacked chip rows.
-  let out = '', y = narrow ? 40 : 12;
+  let out = '', y = narrow ? 40 : 10;
   out += rise(0, hline(cx - 46, cx - 10, y, 'muted', { opacity: 0.6 }) + `<circle cx="${cx}" cy="${y}" r="2.2" class="f-seal"/>` + hline(cx + 10, cx + 46, y, 'muted', { opacity: 0.6 }));
   y += narrow ? 48 : 58;
   lines.forEach((l, i) => { out += rise(0.2 + i * 0.25, text(cx, y, l, { size, anchor: 'middle', spacing })); y += narrow ? 32 : 40; });
@@ -476,12 +486,12 @@ const groups = [['t', cfg.tunes], ['e', cfg.ensemble]].map(([k, g]) => ({
   k, g, words: g.en.split(' '), rows: [g.items.slice(0, g.rows[0]), g.items.slice(g.rows[0])],
 }));
 const wordW = Math.max(...groups.flatMap(({ words }) => words.map((w) => tw(w, 11, 'italic', 0.3))));
-const chipItem = (k, it, suffix = '', which) => {
-  const render = (mode) => chip(it.name, mode);
+const chipItem = (k, it, suffix = '', which, opts) => {
+  const render = (mode) => chip(it.name, mode, opts);
   return item(`chip-${k}-${slug(it.name === '全部' ? 'all' : it.name)}${suffix}`, which ? only(which, render) : render, { href: it.href, alt: it.name });
 };
 const sealItem = (k, g, r, suffix = '', which, opts) => {
-  const render = (mode) => sealPiece([...g.label][r], g.en.split(' ')[r] || '', wordW, mode, opts?.(mode));
+  const render = (mode) => sealPiece([...g.label][r], g.en.split(' ')[r] || '', wordW, mode, r, opts);
   return item(`seal-${k}-${r}${suffix}`, which ? only(which, render) : render, { alt: r ? '' : `${g.label} · ${g.en}` });
 };
 // Wide: the first group's rows are padded to the same width before the second group starts.
@@ -496,9 +506,19 @@ const chipLines = [0, 1].map((r) => [
   sealItem('e', ensemble.g, r, '', 'wide'),
   ...ensemble.rows[r].map((it) => chipItem('e', it, '', 'wide')),
 ]).concat([0, 1].map((r) => [
-  sealItem('e', ensemble.g, r, '-s', 'stacked', () => ({ lift: r ? 0 : 16 })),
-  ...ensemble.rows[r].map((it) => chipItem('e', it, '-s', 'stacked')),
+  sealItem('e', ensemble.g, r, '-s', 'stacked', { lift: r ? 0 : 16 }),
+  ...ensemble.rows[r].map((it) => chipItem('e', it, '-s', 'stacked', { lift: r ? 0 : 16 })),
 ]));
+// The block is centred (<p align="center">) and each line is centred on its own, so every line is
+// padded at its end to the widest line of its layout; then all lines share one left edge.
+// Lines that are empty in a layout stay empty.
+const svgW = (svgText) => Number(/width="([\d.]+)"/.exec(svgText)[1]);
+chipLines.forEach((line, i) => line.push(item(`pad-${i}`, (mode) => {
+  const width = (l) => l.filter((p) => !p.name.startsWith('pad-')).reduce((w, p) => w + svgW(p.render(mode)), 0);
+  const own = width(line), max = Math.max(...chipLines.map(width));
+  return own ? spacer(max - own, mode) : EMPTY;
+}, { alt: '' })));
+
 const tail = { name: 'colophon', href: site, alt: `${cfg.colophon.lines.join('')} — ${cfg.colophon.source}`, render: colophon };
 
 const assets = new URL('assets/', root);
@@ -514,12 +534,12 @@ const pic = (p, base) => wrapLink(p.href, `<picture><source media="(max-width: 6
 // Inline pieces use their intrinsic size, so an empty version takes no room.
 const inlinePic = (p, base) => wrapLink(p.href, `<picture><source media="(max-width: 600px)" srcset="${base}/${p.name}-narrow.svg">` +
   `<source media="${MID_QUERY}" srcset="${base}/${p.name}-mid.svg">` +
-  `<source media="(prefers-color-scheme: dark)" srcset="${base}/${p.name}-dark.svg"><img src="${base}/${p.name}-light.svg" alt="${esc(p.alt)}"></picture>`);
+  `<source media="(prefers-color-scheme: dark)" srcset="${base}/${p.name}-dark.svg"><img src="${base}/${p.name}-light.svg" alt="${esc(p.alt)}" align="top"></picture>`);
 const page = (base) => [
   `<p>\n  ${pic(pieces[0], base)}\n</p>`,
   `<p>\n${pieces.filter((p) => p.join).map((p) => `  ${pic(p, base)}`).join('\n')}\n</p>`,
   // Wide pages leave the last two lines (the stacked second group) empty; the colophon starts higher there to make up for it.
-  `<p>\n${chipLines.map((line) => line.map((p) => inlinePic(p, base)).join('')).join('<br>\n')}\n</p>`,
+  `<p align="center">\n${chipLines.map((line) => line.map((p) => inlinePic(p, base)).join('')).join('<br>\n')}\n</p>`,
   `<p>\n  ${pic(tail, base)}\n</p>`,
 ].join('\n\n');
 
