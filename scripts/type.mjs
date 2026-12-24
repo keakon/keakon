@@ -7,12 +7,13 @@ import { existsSync } from 'node:fs';
 import opentype from 'opentype.js';
 
 const root = new URL('..', import.meta.url);
-const GARAMOND = 'https://raw.githubusercontent.com/google/fonts/main/ofl/ebgaramond';
+// Pinned, so a re-render in CI draws the same outlines as a local one.
+const GARAMOND = 'https://raw.githubusercontent.com/google/fonts/f8c1d3d6cc75e30d77130bdcbfbff27e3b6233fe/ofl/ebgaramond';
 const SOURCES = {
   serif: { file: 'EBGaramond.ttf', url: `${GARAMOND}/EBGaramond%5Bwght%5D.ttf` },
   italic: { file: 'EBGaramond-Italic.ttf', url: `${GARAMOND}/EBGaramond-Italic%5Bwght%5D.ttf` },
   kai: { file: 'LXGWWenKai-Regular.ttf', url: 'https://github.com/lxgw/LxgwWenKai/releases/download/v1.530/LXGWWenKai-Regular.ttf' },
-  music: { file: 'Bravura.otf', url: 'https://github.com/steinbergmedia/bravura/raw/master/redist/otf/Bravura.otf' },
+  music: { file: 'Bravura.otf', url: 'https://github.com/steinbergmedia/bravura/raw/bravura-1.482/redist/otf/Bravura.otf' },
 };
 
 const dir = new URL('.cache/fonts/', root);

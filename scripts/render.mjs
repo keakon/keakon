@@ -64,11 +64,13 @@ const rise = (delay, inner) => `<g class="rise" style="animation-delay:${delay}s
 const hline = (x1, x2, y, cls = 'line', { sw = 1, opacity = 1 } = {}) =>
   `<line x1="${r1(x1)}" y1="${r1(y)}" x2="${r1(x2)}" y2="${r1(y)}" class="s-${cls}" stroke-width="${sw}" stroke-linecap="round" opacity="${opacity}"/>`;
 
-const svg = (mode, w, h, title, body) => {
+// Narrow pieces paint the page colour behind themselves, so they stay readable if GitHub's theme and
+// the system's disagree. Chips and seals have their own fill and skip it.
+const svg = (mode, w, h, title, body, { page = true } = {}) => {
   uid = 0;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(title)}">` +
     `<title>${esc(title)}</title><style>${colours(mode)}${MOTION}</style>${FILTERS}` +
-    (mode === 'narrow' ? `<rect width="${w}" height="${h}" class="f-bg"/>` : '') + `${body}</svg>\n`;
+    (mode === 'narrow' && page ? `<rect width="${w}" height="${h}" class="f-bg"/>` : '') + `${body}</svg>\n`;
 };
 
 // Brush edges and the speckle of a seal pressed onto paper.
@@ -239,11 +241,16 @@ function note(x, name, bottom, { gap = 6, whole = false, cls = 'ink' } = {}) {
 }
 
 // ---------- pieces ----------
+// Phone pieces are drawn 360 wide: GitHub's README column on a 390px phone is about 308px, so they
+// are shown at roughly 0.85×, which keeps 12px text readable. Wide pieces are drawn 900 wide for the
+// 846px column on desktop.
+const NARROW = 360;
 const M = cfg.masthead;
 
 function mastheadPainting(x0, x1, y0, y1, narrow) {
   const w = x1 - x0;
-  const at = (f) => x0 + w * f;
+  // On phones the inscription takes the left third, so the hills start after it instead of behind it.
+  const at = narrow ? (f) => x0 + w * (0.36 + f * 0.64) : (f) => x0 + w * f;
   const fm = fadeMask(x0, x1, y0, y1, { left: narrow ? 30 : 70, right: narrow ? 0 : 10, bottom: 26 });
   const water = y1 - 40;
   let land = orb(r1(at(0.82)), y0 + (narrow ? 46 : 62), narrow ? 16 : 19);
@@ -254,7 +261,7 @@ function mastheadPainting(x0, x1, y0, y1, narrow) {
   land += mist(r1(at(0.75)), water - 16, w * 0.36, 11, 11);
   land += `<g class="fade" style="animation-delay:.9s">${mountain(ridge(at(0.56), x1 + 10, water + 2, (water - y0) * 0.26, 5, { peaks: 2 }), water + 6, 'm3', { outline: true })}</g>`;
   land += `<g class="fade" style="animation-delay:1.3s">${ripples(at(0.25), x1, water + 10, 4, 3)}${boat(r1(at(0.47)), water + 12, narrow ? 0.9 : 1)}</g>`;
-  const ins = narrow ? inscription(x0 + 112, y0 + 26, { size: 13, step: 20 }) : inscription(at(0.215), y0 + 30);
+  const ins = narrow ? inscription(x0 + 104, y0 + 26, { size: 13, step: 20 }) : inscription(at(0.215), y0 + 30);
   return `${fm.def}<g mask="url(#${fm.id})">${land}</g>${ins}`;
 }
 
@@ -298,9 +305,9 @@ function mastheadText(x, top, narrow) {
 function masthead(mode) {
   const title = `${M.name} — ${M.taglineZh} ${M.taglineEn}`;
   if (mode === 'narrow') {
-    const W = 440;
+    const W = NARROW;
     const paint = mastheadPainting(0, W, 0, 236, true);
-    const t = mastheadText(20, 268, true);
+    const t = mastheadText(16, 262, true);
     return svg(mode, W, t.bottom + 26, title, paint + t.svg);
   }
   const t = mastheadText(36, 52, false);
@@ -310,16 +317,16 @@ function masthead(mode) {
 function worksHead(mode) {
   const W = cfg.works;
   const narrow = mode === 'narrow';
-  const width = narrow ? 440 : 900, x = narrow ? 20 : 36;
+  const width = narrow ? NARROW : 900, x = narrow ? 16 : 36;
   let out = '';
   const zhSize = narrow ? 26 : 30;
   out += rise(0, text(x, 62, W.zh, { size: zhSize, spacing: 4 }));
-  out += rise(0.1, text(x + tw(W.zh, zhSize, 'kai', 4) + 16, 61, W.en, { size: narrow ? 14 : 16, face: 'italic', fill: 'muted' }));
+  out += rise(0.1, text(x + tw(W.zh, zhSize, 'kai', 4) + (narrow ? 10 : 16), 61, W.en, { size: narrow ? 13 : 16, face: 'italic', fill: 'muted' }));
   out += rise(0.2, text(x, 94, W.lineZh, { size: narrow ? 13 : 14, fill: 'sub', spacing: 1 }));
   // The four works, sounded together: a C major chord (C E G C) in one bar, closed by a final barline.
-  const s1 = width - (narrow ? 20 : 36), s0 = s1 - (narrow ? 170 : 300), bottom = 82, gap = 8;
-  const fm = fadeMask(s0, s1 + 2, 20, 118, { left: narrow ? 40 : 110 });
-  const cx = s1 - (narrow ? 46 : 58), clefX = s1 - (narrow ? 136 : 150);
+  const s1 = width - (narrow ? 16 : 36), s0 = s1 - (narrow ? 128 : 300), bottom = 82, gap = narrow ? 7 : 8;
+  const fm = fadeMask(s0, s1 + 2, 20, 118, { left: narrow ? 28 : 110 });
+  const cx = s1 - (narrow ? 38 : 58), clefX = s1 - (narrow ? 100 : 150);
   const chord = ['C4', 'E4', 'G4', 'C5'].map((n, i) => rise(0.5 + i * 0.18, note(cx, n, bottom, { gap, whole: true, cls: n === 'C5' ? 'seal' : 'ink' }))).join('');
   out += `${fm.def}<g mask="url(#${fm.id})">${staff(s0, s1, bottom, gap)}</g>` + rise(0.3, clef(clefX, bottom, gap)) +
     `<line x1="${r1(s1 - gap * 0.9)}" x2="${r1(s1 - gap * 0.9)}" y1="${bottom - gap * 4}" y2="${bottom}" class="s-muted" stroke-width="${r1(gap * 0.16)}" opacity=".8"/>` +
@@ -331,8 +338,8 @@ function work(item, i, mode) {
   const narrow = mode === 'narrow';
   const name = item.repo.split('/')[1];
   const title = `${item.repo}: ${item.zh} ${item.en}`;
-  const width = narrow ? 440 : 900;
-  const right = width - (narrow ? 20 : 36);
+  const width = narrow ? NARROW : 900;
+  const right = width - (narrow ? 16 : 36);
   const gap = 5, sx0 = narrow ? 12 : 30, sx1 = narrow ? 54 : 96, x = narrow ? 64 : 118, bottom = 56;
   let out = staff(sx0, sx1, bottom, gap, 0.9) + clef(sx0 + 2, bottom, gap, 'muted', 0.75) +
     `<line x1="${sx1}" x2="${sx1}" y1="${bottom - gap * 4}" y2="${bottom}" class="s-muted" stroke-width="${r1(gap * 0.16)}" opacity=".5"/>`;
@@ -380,38 +387,40 @@ function work(item, i, mode) {
 // so the whole group reads as one line. Phones: a vertical seal at the left edge and no subtitle; the
 // seal's image is tall enough (66px) that two wrapped lines of chips stay beside it, which is all
 // they need on screens 320px and wider, so every line starts at the same x.
-const CHIP_LINE = 37;
+const CHIP_LINE = 36; // measured on GitHub: 14px / 21px text with 30px images
 function chipLabel(label, mode) {
   if (mode === 'narrow') {
     // The seal spans both lines of chips: from the top of the first chip (y 3.5) to the bottom of the
-    // second, one line pitch (37px on GitHub's 16px / 1.5 text with 30px images) further down.
+    // second, one line pitch further down.
     // Set in 8px from the edge so the group sits under the works' staves rather than outside them.
     const size = 15, w = 28, x = 8, h = CHIP_LINE + 23, n = [...label].length;
     const gap = n > 1 ? (h - 16 - size) / size / (n - 1) : 1;
     return svg(mode, x + w, 66, label, `<rect x="${x}" y="3.5" width="${w}" height="${h}" rx="3" class="f-seal"/>` +
-      `<path class="f-paper" d="${T.column(x + w / 2, 3.5 + 8 - size * 0.06, label, { size, gap })}"/>`);
+      `<path class="f-paper" d="${T.column(x + w / 2, 3.5 + 8 - size * 0.06, label, { size, gap })}"/>`, { page: false });
   }
+  // 40 tall although the seal is a chip's height (lines are 36px apart): in windows where the README column is narrower
+  // than one line of chips (about 1012–1050px), the second line still starts beside the seal.
   const x = 36, lw = tw(label, 13, 'kai', 2) + 14;
-  return svg(mode, Math.ceil(x + lw), 30, label, `<rect x="${x}" y="3.5" width="${r1(lw)}" height="23" rx="3" class="f-seal"/>` +
-    text(x + 7, 20, label, { size: 13, fill: 'paper', spacing: 2 }));
+  return svg(mode, Math.ceil(x + lw), 40, label, `<rect x="${x}" y="3.5" width="${r1(lw)}" height="23" rx="3" class="f-seal"/>` +
+    text(x + 7, 20, label, { size: 13, fill: 'paper', spacing: 2 }), { page: false });
 }
 // The subtitle touches the first chip in the README, so its own width carries the gap on wide pages.
 const subtitle = (en, mode) => mode === 'narrow'
   ? `<svg xmlns="http://www.w3.org/2000/svg" width="0" height="30"/>\n`
-  : svg(mode, Math.ceil(tw(en, 13.5, 'italic') + 10), 30, en, text(0, 20, en, { size: 13.5, face: 'italic', fill: 'muted' }));
+  : svg(mode, Math.ceil(tw(en, 13.5, 'italic') + 10), 30, en, text(0, 20, en, { size: 13.5, face: 'italic', fill: 'muted' }), { page: false });
 function chip(name, mode) {
   const face = /[^\x00-\x7f]/.test(name) ? 'kai' : 'serif';
   const size = face === 'kai' ? 13 : 14.5;
   // Slightly tighter on phones, so two of the longer chips still share a line beside the seal at 320px.
   const w = Math.ceil(tw(name, size, face) + (mode === 'narrow' ? 20 : 24));
   return svg(mode, w, 30, name,
-    `<rect x=".5" y="3.5" width="${w - 1}" height="23" rx="11.5" class="f-paper s-line"/>` + text(w / 2, 20, name, { size, face, fill: 'sub', anchor: 'middle' }));
+    `<rect x=".5" y="3.5" width="${w - 1}" height="23" rx="11.5" class="f-paper s-line"/>` + text(w / 2, 20, name, { size, face, fill: 'sub', anchor: 'middle' }), { page: false });
 }
 
 function colophon(mode) {
   const C = cfg.colophon;
   const narrow = mode === 'narrow';
-  const W = narrow ? 440 : 900, cx = W / 2;
+  const W = narrow ? NARROW : 900, cx = W / 2;
   const size = narrow ? 18 : 22, spacing = narrow ? 1.5 : 2.5;
   const lines = narrow ? C.lines.flatMap((l) => T.wrap(l, { size, max: W - 40 })) : C.lines;
   let out = '', y = 40;
@@ -432,7 +441,6 @@ function colophon(mode) {
   let hills = mountain(ridge(-20, W + 20, foot - 6, foot - top - 6, 33, { peaks: narrow ? 3 : 5 }), foot, 'm1', { density: 0.9 });
   hills += mountain(ridge(W * 0.12, W * 0.88, foot, (foot - top) * 0.5, 12, { peaks: narrow ? 2 : 4 }), foot, 'm2', { density: 0.85 });
   hills += boat(r1(W * 0.56), foot - 4, narrow ? 0.7 : 0.8);
-  hills += birds([[r1(W * 0.36), top + 26, 0.8], [r1(W * 0.385), top + 20, 0.6]]);
   out += `${fm.def}<g mask="url(#${fm.id})" class="fade" style="animation-delay:.6s">${hills}</g>`;
   return svg(mode, W, foot, `${C.lines.join('')} — ${C.source}`, out);
 }
@@ -483,7 +491,7 @@ body{margin:0;background:#f6f8fa;font:14px -apple-system,sans-serif;color:#1f232
 .bar{position:sticky;top:0;display:flex;gap:8px;padding:10px 16px;background:inherit;border-bottom:1px solid #d1d9e0;z-index:2}
 button{font:inherit;padding:4px 12px;border:1px solid #d1d9e0;border-radius:6px;background:#fff;cursor:pointer}
 .shell{max-width:896px;margin:24px auto;padding:32px;background:#fff;border:1px solid #d1d9e0;border-radius:6px}
-.dark .shell{background:#0d1117;border-color:#30363d}.shell.narrow{max-width:440px;padding:16px}
+.dark .shell{background:#0d1117;border-color:#30363d}.shell.narrow{max-width:308px;padding:16px}
 .shell p{margin:0 0 16px}.shell img{max-width:100%}.shell img[align=left]{padding-right:20px}
 </style></head><body><div class="bar"><button data-t="light">浅色</button><button data-t="dark">深色</button><button data-w="wide">宽屏</button><button data-w="narrow">手机</button></div>
 <div class="shell" id="s">${page('assets')}</div><script>
