@@ -379,16 +379,17 @@ function work(item, i, mode) {
 // Wide pages: a horizontal seal the height of a chip, at the text column of the headings (36 of 900),
 // so the whole group reads as one line. Phones: a vertical seal at the left edge and no subtitle; the
 // seal's image is tall enough (66px) that two wrapped lines of chips stay beside it, which is all
-// they need on screens 305px and wider, so every line starts at the same x.
+// they need on screens 320px and wider, so every line starts at the same x.
 const CHIP_LINE = 37;
 function chipLabel(label, mode) {
   if (mode === 'narrow') {
     // The seal spans both lines of chips: from the top of the first chip (y 3.5) to the bottom of the
     // second, one line pitch (37px on GitHub's 16px / 1.5 text with 30px images) further down.
-    const size = 15, w = 28, h = CHIP_LINE + 23, n = [...label].length;
+    // Set in 8px from the edge so the group sits under the works' staves rather than outside them.
+    const size = 15, w = 28, x = 8, h = CHIP_LINE + 23, n = [...label].length;
     const gap = n > 1 ? (h - 16 - size) / size / (n - 1) : 1;
-    return svg(mode, w, 66, label, `<rect x="0" y="3.5" width="${w}" height="${h}" rx="3" class="f-seal"/>` +
-      `<path class="f-paper" d="${T.column(w / 2, 3.5 + 8 - size * 0.06, label, { size, gap })}"/>`);
+    return svg(mode, x + w, 66, label, `<rect x="${x}" y="3.5" width="${w}" height="${h}" rx="3" class="f-seal"/>` +
+      `<path class="f-paper" d="${T.column(x + w / 2, 3.5 + 8 - size * 0.06, label, { size, gap })}"/>`);
   }
   const x = 36, lw = tw(label, 13, 'kai', 2) + 14;
   return svg(mode, Math.ceil(x + lw), 30, label, `<rect x="${x}" y="3.5" width="${r1(lw)}" height="23" rx="3" class="f-seal"/>` +
@@ -401,7 +402,8 @@ const subtitle = (en, mode) => mode === 'narrow'
 function chip(name, mode) {
   const face = /[^\x00-\x7f]/.test(name) ? 'kai' : 'serif';
   const size = face === 'kai' ? 13 : 14.5;
-  const w = Math.ceil(tw(name, size, face) + 24);
+  // Slightly tighter on phones, so two of the longer chips still share a line beside the seal at 320px.
+  const w = Math.ceil(tw(name, size, face) + (mode === 'narrow' ? 20 : 24));
   return svg(mode, w, 30, name,
     `<rect x=".5" y="3.5" width="${w - 1}" height="23" rx="11.5" class="f-paper s-line"/>` + text(w / 2, 20, name, { size, face, fill: 'sub', anchor: 'middle' }));
 }
